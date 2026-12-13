@@ -1,0 +1,8 @@
+--- podded.py
++++ podded.py
+@@ @@
+-COMMAND = []
++COMMAND = ["image:latest"]
+@@ @@
+-STOP_TIMEOUT = 60
++STOP_TIMEOUT = 0

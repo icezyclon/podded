@@ -1,7 +1,7 @@
 $ podded.py build-copy Containerfile
 'BUILD' modified
 - BUILD = ""
-+ BUILD = """
++ BUILD = r"""
 + FROM ubuntu:24.04
 + 
 + RUN apt-get update && \

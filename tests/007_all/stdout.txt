@@ -1,7 +1,7 @@
 $ podded.py build-copy Containerfile
 'BUILD' modified
 - BUILD = ""
-+ BUILD = """
++ BUILD = r"""
 + FROM ubuntu:24.04
 + 
 + RUN apt-get update && \
@@ -23,16 +23,16 @@ $ podded.py command here be dragons
 $ podded.py all
 podman build -f - --tag podded .
 % ['podman', 'build', '-f', '-', '--tag', 'podded', '.']
-podman run -dit --name podded here be dragons
-% ['podman', 'run', '-dit', '--name', 'podded', 'here', 'be', 'dragons']
+podman run -dit --name podded --stop-timeout=60 here be dragons
+% ['podman', 'run', '-dit', '--name', 'podded', '--stop-timeout=60', 'here', 'be', 'dragons']
 $ podded.py all-it
 podman build -f - --tag podded .
 % ['podman', 'build', '-f', '-', '--tag', 'podded', '.']
-podman run -it --name podded here be dragons
-% ['podman', 'run', '-it', '--name', 'podded', 'here', 'be', 'dragons']
+podman run -it --name podded --stop-timeout=60 here be dragons
+% ['podman', 'run', '-it', '--name', 'podded', '--stop-timeout=60', 'here', 'be', 'dragons']
 $ podded.py clear
 'BUILD' modified
-- BUILD = """
+- BUILD = r"""
 - FROM ubuntu:24.04
 - 
 - RUN apt-get update && \

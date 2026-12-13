@@ -1,12 +1,12 @@
 repos:
 - repo: https://github.com/astral-sh/ruff-pre-commit
-  rev: v0.12.1
+  rev: v0.17.6
   hooks:
     - id: ruff-check
     - id: ruff-format
       args: ["--line-length", "100"]
 - repo: https://github.com/pre-commit/pre-commit-hooks
-  rev: v5.0.0
+  rev: v6.0.0
   hooks:
     - id: check-case-conflict
     - id: check-merge-conflict
@@ -21,6 +21,12 @@ repos:
   -   id: snapshot-tests
       name: snapshots must be as recorded
       entry: python3 test_runner.py test
+      language: system
+      pass_filenames: false
+      always_run: true
+  -   id: selfmodify-tests
+      name: self-modification keeps the file and its values
+      entry: python3 test_selfmodify.py
       language: system
       pass_filenames: false
       always_run: true

@@ -1,0 +1,9 @@
+$ podded.py command image:latest
+$ podded.py quadlet
+$ podded.py run
+$ podded.py stop
+$ podded.py stop 5
+$ podded.py edit STOP_TIMEOUT
+$ podded.py print STOP_TIMEOUT
+$ podded.py quadlet
+$ podded.py run-it

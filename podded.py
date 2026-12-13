@@ -21,7 +21,7 @@ For more details see: https://github.com/icezyclon/podded
 # You may still/also change the marked sections by hand, but take care to NOT remove these comments.
 # Also, all global config variables are of types: Path, list[str], str, bool, int - no other types are allowed
 
-__version__ = "1.4"
+__version__ = "1.5"
 
 import ast
 import difflib
@@ -52,6 +52,8 @@ BUILD_COMMAND = ["build", "-f", "-", "--tag", TAG, "."]
 RUN_COMMAND = ["run", "-dit", "--name", TAG]  # + COMMAND
 RUN_IT_COMMAND = ["run", "-it", "--name", TAG]  # + COMMAND
 STOP_COMMAND = ["stop"]  # + [-t <time>] + TAG
+# seconds a stopping container gets before it is killed (0 = podman default of 10 seconds)
+STOP_TIMEOUT = 60
 ATTACH_COMMAND = ["attach"]  # + TAG
 EXEC_COMMAND = ["exec", "-it"]  # + TAG + <cli-args> OR 'sh'
 PODLET_COMMAND = ["podlet", "-i", "-a", "podman"]  # + RUN_COMMAND + PODLET_OPTIONS + COMMAND
@@ -77,9 +79,6 @@ QUADLET_TEMPLATE = """
 [Service]
 Restart=always
 RestartSec=10
-
-[Timer]
-OnStartupSec=30
 """
 UPDATE_REPO = "https://raw.githubusercontent.com/icezyclon/podded/main/podded.py"
 # === END REGULAR CONFIG ===
@@ -100,24 +99,43 @@ class NotProvided(Exception):
 log = print
 
 
+def _escape(value: str, keep: str = "") -> str:
+    # escape for a double-quoted Python string, except the characters in keep
+    def escape_char(c: str) -> str:
+        if c in keep:
+            return c
+        if c in '"\\':
+            return "\\" + c
+        return c if c.isprintable() else repr(c)[1:-1]
+
+    return "".join(map(escape_char, value))
+
+
+def _quote(value: str) -> str:
+    return f'"{_escape(value)}"'
+
+
 def _format_assignment(varname: str, value) -> str:
     MAX_LINE_WIDTH = 100
     if isinstance(value, str):
         value = value.strip()
         single_line = f"{varname} = {repr(value)}"
         if "\n" in value or len(single_line) > MAX_LINE_WIDTH:
-            escaped = value.replace('"""', '\\"\\"\\"')
+            # raw if possible, so that e.g. a Containerfile can be pasted as is
+            if '"""' not in value and all(c.isprintable() or c in "\n\t" for c in value):
+                return f'{varname} = r"""\n{value}\n"""'
+            escaped = _escape(value, keep='\n\t"').replace('"""', '\\"\\"\\"')
             return f'{varname} = """\n{escaped}\n"""'
         else:
-            return f"""{varname} = {repr(value).replace("'", '"')}"""
+            return f"{varname} = {_quote(value)}"
     elif isinstance(value, list) and all(isinstance(x, str) for x in value):
         if len(f"{varname} = {repr(value)}") <= MAX_LINE_WIDTH:
-            return f"""{varname} = [{", ".join(f'"{s}"' for s in value)}]"""
+            return f"{varname} = [{', '.join(map(_quote, value))}]"
         else:
-            lines = [f"{varname} = ["] + [f'    "{item}",' for item in value] + ["]"]
+            lines = [f"{varname} = ["] + [f"    {_quote(item)}," for item in value] + ["]"]
             return "\n".join(lines)
     elif isinstance(value, Path):
-        return f'{varname} = Path("{value.as_posix()}")'
+        return f"{varname} = Path({_quote(value.as_posix())})"
     elif isinstance(value, (int, bool)):
         return f"{varname} = {repr(value)}"
     else:
@@ -200,14 +218,25 @@ def _input_via_editor(content: str):
             return g.read().strip()
 
 
-def _var_to_user_str(var_key: str) -> str:
+def _var_to_user_str(var_key: str, multiline: bool = False) -> str:
     value = globals()[var_key]
     if isinstance(value, Path):
         return value.as_posix()
     elif isinstance(value, list):
-        return shlex.join(value)
+        if not multiline:
+            return shlex.join(value)
+        # one option (with its values) per line; shlex.split reads line breaks as spaces
+        lines = []
+        for arg in value:
+            if arg.startswith("-") or not lines:
+                lines.append(shlex.quote(arg))
+            else:
+                lines[-1] += " " + shlex.quote(arg)
+        return "\n".join(lines)
     elif isinstance(value, bool):
         return str(value).lower()
+    elif isinstance(value, int):
+        return str(value)
     elif isinstance(value, str):
         return value.strip()
     else:
@@ -223,6 +252,8 @@ def _user_str_to_var(var_key: str, value: str):
         return shlex.split(value)
     elif isinstance(_curval, bool):
         return value.lower() == "true"
+    elif isinstance(_curval, int):
+        return int(value)
     elif isinstance(_curval, str):
         return value
     else:
@@ -230,7 +261,21 @@ def _user_str_to_var(var_key: str, value: str):
 
 
 def _edit(var_key: str):
-    return _user_str_to_var(var_key, _input_via_editor(_var_to_user_str(var_key)))
+    return _user_str_to_var(var_key, _input_via_editor(_var_to_user_str(var_key, multiline=True)))
+
+
+def _stop_timeout_args() -> list[str]:
+    return [f"--stop-timeout={STOP_TIMEOUT}"] if STOP_TIMEOUT > 0 else []
+
+
+def _stop_timeout_quadlet() -> str:
+    if STOP_TIMEOUT <= 0:
+        return ""
+    # PodmanArgs instead of StopTimeout=, which podman < 5 does not know
+    return (
+        f"[Container]\nPodmanArgs=--stop-timeout={STOP_TIMEOUT}\n"
+        f"[Service]\nTimeoutStopSec={STOP_TIMEOUT + 30}\n"
+    )
 
 
 def build_cmd():
@@ -242,7 +287,7 @@ def build_cmd():
 
     excmd = [(str(PODMAN))] + BUILD_COMMAND
     log(shlex.join(excmd))
-    subprocess.run(excmd, check=True, input=BUILD, text=True)
+    subprocess.run(excmd, cwd=_CDIR, check=True, input=BUILD, text=True)
 
 
 def run_cmd(interactive: bool):
@@ -251,7 +296,8 @@ def run_cmd(interactive: bool):
             "The podman-command has not been provided"
             + ("" if LOCK else " yet, use 'run COMMAND' to save one")
         )
-    excmd = [(str(PODMAN))] + (RUN_IT_COMMAND if interactive else RUN_COMMAND) + COMMAND
+    run_command = RUN_IT_COMMAND if interactive else RUN_COMMAND
+    excmd = [(str(PODMAN))] + run_command + _stop_timeout_args() + COMMAND
     log(shlex.join(excmd))
     subprocess.run(excmd, cwd=_CDIR, check=True)
 
@@ -276,7 +322,7 @@ def main_(args: list[str]) -> None:
             "  build               Build the last saved Contrainerfile",
             "  run[-it]            Run the last saved command [in interactive mode]",
             "  all[-it]            Build saved Containerfile and run saved command [in interactive mode]",
-            f"  stop [TIME]         Stop the running container with name '{TAG}' [waiting at most TIME seconds]",
+            f"  stop [TIME]         Stop the running container with name '{TAG}' [waiting at most TIME seconds] (via systemd if a quadlet exists)",
             f"  attach              Attach to running container with name '{TAG}'",
             f"  exec [*COMMAND]     Exec sh [or COMMAND if given] in the running container with name '{TAG}'",
             f"  new PATH/NAME       Create a new cleared copy of {Path(__file__).name} at PATH/NAME (copy + clear)",
@@ -288,7 +334,7 @@ def main_(args: list[str]) -> None:
             "Systemd commands:",
             f"  status              Show status of systemd service ({TAG})",
             f"  logs [follow]       Show [and follow] logs of systemd service ({TAG})",
-            "  enable              Generate, enable and start systemd service for user",
+            "  enable              Generate, enable and (re)start systemd service for user",
             "  disable             Disable and stop systemd service",
             "  quadlet             Generate the quadlet (.container file) and print it to stdout",
             "",
@@ -337,7 +383,12 @@ def main_(args: list[str]) -> None:
             options = ["--time", options[0]]
         elif len(options) != 0:
             raise ArgumentError(f"Expected at most 1 argument TIME:int, got {len(options)}")
-        excmd = [(str(PODMAN))] + STOP_COMMAND + options + [TAG]
+        if (QUADLET_DIR / (TAG + ".container")).exists():
+            if options:
+                raise ArgumentError("TIME is not supported for a systemd service, use STOP_TIMEOUT")
+            excmd = ["systemctl", "--user", "stop", TAG]
+        else:
+            excmd = [(str(PODMAN))] + STOP_COMMAND + options + [TAG]
         log(shlex.join(excmd))
         subprocess.run(excmd)
     elif cmd in ["attach"]:
@@ -382,8 +433,9 @@ def main_(args: list[str]) -> None:
             def _clean(s: str):
                 return list(map(str.strip, s.strip().replace("\r", "").split("\n")))
 
-            if QUADLET_TEMPLATE and QUADLET_TEMPLATE.lstrip():
-                quadlet, template = (_clean(gen.stdout), _clean(QUADLET_TEMPLATE.lstrip()))
+            full_template = QUADLET_TEMPLATE.strip() + "\n" + _stop_timeout_quadlet()
+            if full_template.strip():
+                quadlet, template = (_clean(gen.stdout), _clean(full_template.strip()))
                 tsec = [(i, v) for i, v in enumerate(template) if v.startswith("[")]
                 tsec.append((len(template), None))
                 if tsec and tsec[0][0] > 0:
@@ -409,7 +461,7 @@ def main_(args: list[str]) -> None:
             path.write_text("# " + finalcmd + "\n" + quadlet)
             log(shlex.join(excmd := ["systemctl", "--user", "daemon-reload"]))
             subprocess.run(excmd, check=True)
-            log(shlex.join(excmd := ["systemctl", "--user", "start", TAG]))
+            log(shlex.join(excmd := ["systemctl", "--user", "restart", TAG]))
             subprocess.run(excmd, check=True)
             log(
                 "INFO: Make sure to enable 'loginctl enable-linger' to start process on boot and not on session start"

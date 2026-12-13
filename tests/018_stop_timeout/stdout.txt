@@ -1,0 +1,41 @@
+$ podded.py command image:latest
+'COMMAND' modified
+- COMMAND = []
++ COMMAND = ["image:latest"]
+
+$ podded.py quadlet
+# podman run --rm --userns=keep-id --network=none --cap-drop=ALL --security-opt=no-new-privileges --read-only --tmpfs=/tmp -v=/tmp/<tempdir>:/tmp/<tempdir>:ro -w=/tmp/<tempdir> ghcr.io/containers/podlet:latest -i -a podman run -dit --name podded image:latest
+% ['podman', 'run', '--rm', '--userns=keep-id', '--network=none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only', '--tmpfs=/tmp', '-v=/tmp/<tempdir>:/tmp/<tempdir>:ro', '-w=/tmp/<tempdir>', 'ghcr.io/containers/podlet:latest', '-i', '-a', 'podman', 'run', '-dit', '--name', 'podded', 'image:latest']
+[Container]
+PodmanArgs=--stop-timeout=60
+[Service]
+TimeoutStopSec=90
+Restart=always
+RestartSec=10
+<proxy-stdout>
+$ podded.py run
+podman run -dit --name podded --stop-timeout=60 image:latest
+% ['podman', 'run', '-dit', '--name', 'podded', '--stop-timeout=60', 'image:latest']
+$ podded.py stop
+podman stop podded
+% ['podman', 'stop', 'podded']
+$ podded.py stop 5
+podman stop --time 5 podded
+% ['podman', 'stop', '--time', '5', 'podded']
+$ podded.py edit STOP_TIMEOUT
+'STOP_TIMEOUT' modified
+- STOP_TIMEOUT = 60
++ STOP_TIMEOUT = 0
+
+$ podded.py print STOP_TIMEOUT
+0
+$ podded.py quadlet
+# podman run --rm --userns=keep-id --network=none --cap-drop=ALL --security-opt=no-new-privileges --read-only --tmpfs=/tmp -v=/tmp/<tempdir>:/tmp/<tempdir>:ro -w=/tmp/<tempdir> ghcr.io/containers/podlet:latest -i -a podman run -dit --name podded image:latest
+% ['podman', 'run', '--rm', '--userns=keep-id', '--network=none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only', '--tmpfs=/tmp', '-v=/tmp/<tempdir>:/tmp/<tempdir>:ro', '-w=/tmp/<tempdir>', 'ghcr.io/containers/podlet:latest', '-i', '-a', 'podman', 'run', '-dit', '--name', 'podded', 'image:latest']
+[Service]
+Restart=always
+RestartSec=10
+<proxy-stdout>
+$ podded.py run-it
+podman run -it --name podded image:latest
+% ['podman', 'run', '-it', '--name', 'podded', 'image:latest']

@@ -11,7 +11,7 @@ $ podded.py edit COMMAND
 $ podded.py build Containerfile
 'BUILD' modified
 - BUILD = ""
-+ BUILD = """
++ BUILD = r"""
 + FROM ubuntu:24.04
 + 
 + RUN apt-get update && \
@@ -39,7 +39,7 @@ $ podded.py edit COMMAND
 
 $ podded.py edit BUILD
 'BUILD' modified
-- BUILD = """
+- BUILD = r"""
 - FROM ubuntu:24.04
 - 
 - RUN apt-get update && \
@@ -52,10 +52,14 @@ $ podded.py edit BUILD
 - 
 - CMD [ "python3", "run", "myapp" ]
 - """
-+ BUILD = """
++ BUILD = r"""
 + FROM ubuntu:24.04
 + 
-+ RUN apt-get update &&     apt-get install -y --no-install-recommends     openjdk-21-jre     python3     && rm -rf /var/lib/apt/lists/*
++ RUN apt-get update && \
++     apt-get install -y --no-install-recommends \
++     openjdk-21-jre \
++     python3 \
++     && rm -rf /var/lib/apt/lists/*
 + 
 + WORKDIR /app
 + 

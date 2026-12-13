@@ -128,7 +128,11 @@ This checks the status of the running service.
 ```
 Or just generate the file and do with it as you like.
 
-> Note that the global variable `QUADLET_TEMPLATE` will be merged into the generated file! By default this includes options such as `restart=always` and `OnStartupSec=60` - all of which can be configured or turned off in the file if not desirable!
+> Note that the global variable `QUADLET_TEMPLATE` will be merged into the generated file! By default this includes options such as `Restart=always` - all of which can be configured or turned off in the file if not desirable!
+
+> `STOP_TIMEOUT` (default 60 seconds) is how long a stopping container gets to shut down cleanly before it is killed; it applies to `run`, `stop` and the quadlet. Like `QUADLET_TEMPLATE`, it is part of the regular config and is reset to the upstream value on `update`.
+
+> Running `enable` again after a change regenerates the quadlet and restarts the service. While a quadlet exists, `stop` stops the systemd service instead of only the container (which `Restart=always` would start again).
 
 **Step 4: Lock changes**
 
@@ -169,6 +173,19 @@ Then you can copy the file like so:
 ```bash
 ./containers/webserver.dev copy containers/webserver.prod
 # and modify containers/webserver.prod as required
+```
+
+
+## Development
+
+The commit hooks (`prek` or `pre-commit`) run ruff and both test suites:
+```bash
+python3 test_runner.py test     # snapshot tests ('record' re-records them after intended changes)
+python3 test_selfmodify.py      # self-modification keeps the file and its values, update from 'main'
+```
+The property-based tests are not part of the hooks:
+```bash
+uv run --no-project --with hypothesis python test_properties.py
 ```
 
 

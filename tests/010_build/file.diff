@@ -2,7 +2,7 @@
 +++ podded.py
 @@ @@
 -BUILD = ""
-+BUILD = """
++BUILD = r"""
 +FROM ubuntu:24.04
 +
 +RUN apt-get update && \

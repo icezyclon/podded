@@ -8,7 +8,7 @@ podded solves the inconvenience of having to manage run command, Containerfile a
 
 For more details see: https://github.com/icezyclon/podded
 
-Version: 1.4
+Version: 1.5
 
 Commands:
   help/-h             See this help text
@@ -16,7 +16,7 @@ Commands:
   build               Build the last saved Contrainerfile
   run[-it]            Run the last saved command [in interactive mode]
   all[-it]            Build saved Containerfile and run saved command [in interactive mode]
-  stop [TIME]         Stop the running container with name 'podded' [waiting at most TIME seconds]
+  stop [TIME]         Stop the running container with name 'podded' [waiting at most TIME seconds] (via systemd if a quadlet exists)
   attach              Attach to running container with name 'podded'
   exec [*COMMAND]     Exec sh [or COMMAND if given] in the running container with name 'podded'
   new PATH/NAME       Create a new cleared copy of podded.py at PATH/NAME (copy + clear)
@@ -28,7 +28,7 @@ Commands:
 Systemd commands:
   status              Show status of systemd service (podded)
   logs [follow]       Show [and follow] logs of systemd service (podded)
-  enable              Generate, enable and start systemd service for user
+  enable              Generate, enable and (re)start systemd service for user
   disable             Disable and stop systemd service
   quadlet             Generate the quadlet (.container file) and print it to stdout
 
@@ -42,4 +42,4 @@ Self-Modifying Commands:
   clear [build/run]   Clear saved Containerfile, run-command or both
   update-from-repo    Download and update this script with the most up-to-date podded.py from Github
 $ podded.py version
-podded - 1.4
+podded - 1.5
