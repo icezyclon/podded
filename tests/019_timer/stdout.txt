@@ -1,0 +1,54 @@
+$ podded.py command image:latest
+'COMMAND' modified
+- COMMAND = []
++ COMMAND = ["image:latest"]
+
+$ podded.py edit TIMER
+'TIMER' modified
+- TIMER = ""
++ TIMER = r"""
++ [Timer]
++ OnCalendar=*-*-* 03:00:00
++ """
+
+$ podded.py print TIMER
+[Timer]
+OnCalendar=*-*-* 03:00:00
+$ podded.py quadlet
+# podman run --rm --userns=keep-id --network=none --cap-drop=ALL --security-opt=no-new-privileges --read-only --tmpfs=/tmp -v=/tmp/<tempdir>:/tmp/<tempdir>:ro -w=/tmp/<tempdir> ghcr.io/containers/podlet:latest -i -a podman run --detach=true -i -t --name podded image:latest
+% ['podman', 'run', '--rm', '--userns=keep-id', '--network=none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only', '--tmpfs=/tmp', '-v=/tmp/<tempdir>:/tmp/<tempdir>:ro', '-w=/tmp/<tempdir>', 'ghcr.io/containers/podlet:latest', '-i', '-a', 'podman', 'run', '--detach=true', '-i', '-t', '--name', 'podded', 'image:latest']
+[Container]
+PodmanArgs=--stop-timeout=60
+[Service]
+TimeoutStopSec=90
+Restart=always
+RestartSec=10
+<proxy-stdout>
+
+# /home/<homedir>/.config/systemd/user/podded-timer.timer
+[Unit]
+Description=podded timer for podded
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+
+[Install]
+WantedBy=timers.target
+
+# /home/<homedir>/.config/systemd/user/podded-timer.service
+[Unit]
+Description=podded timer action for podded
+
+[Service]
+Type=oneshot
+ExecStart=systemctl --user try-restart podded.service
+$ podded.py clear timer
+'TIMER' modified
+- TIMER = r"""
+- [Timer]
+- OnCalendar=*-*-* 03:00:00
+- """
++ TIMER = ""
+
+$ podded.py print TIMER
+

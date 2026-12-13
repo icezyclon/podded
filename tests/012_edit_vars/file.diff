@@ -18,5 +18,5 @@
 +"""
 +COMMAND = ["this", "should", "<<run-replace>-replace>", "here"]
 @@ @@
--RUN_COMMAND = ["run", "-dit", "--name", TAG]  # + COMMAND
-+RUN_COMMAND = ["<run-replace>", "-dit", "--name", "podded"]
+-RUN_COMMAND = ["run", "--detach=true", "-i", "-t", "--name", TAG]  # + COMMAND (podlet needs "=")
++RUN_COMMAND = ["<run-replace>", "--detach=true", "-i", "-t", "--name", "podded"]

@@ -6,6 +6,7 @@ uv run --no-project --with hypothesis python test_properties.py
 import importlib.util
 import shlex
 import unittest
+from typing import Any
 
 from hypothesis import given
 from hypothesis import strategies as st
@@ -13,19 +14,19 @@ from hypothesis import strategies as st
 from test_selfmodify import PODDED, saved_value
 
 ORIGINAL = PODDED.read_text()
-CLEARED = {"lock": False, "build": "", "command": []}
 
 _spec = importlib.util.spec_from_file_location("podded_properties", PODDED)
 assert _spec and _spec.loader
-podded = importlib.util.module_from_spec(_spec)
+podded: Any = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(podded)
+CLEARED = podded._CLEARED
 
 
 class PropertyTest(unittest.TestCase):
-    @given(st.text())
-    def test_build_is_saved_and_cleared(self, build):
-        filled, _ = podded._modify(ORIGINAL, plevel=0, build=build)
-        self.assertEqual(saved_value(filled, "BUILD"), build.strip())
+    @given(st.sampled_from(["build", "timer"]), st.text())
+    def test_text_is_saved_and_cleared(self, key, text):
+        filled, _ = podded._modify(ORIGINAL, plevel=0, **{key: text})
+        self.assertEqual(saved_value(filled, key.upper()), text.strip())
         cleared, _ = podded._modify(filled, plevel=0, **CLEARED)
         self.assertEqual(cleared, ORIGINAL)
 

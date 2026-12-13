@@ -13,9 +13,9 @@ podman
 $ podded.py print BUILD_COMMAND
 build -f - --tag podded .
 $ podded.py print RUN_COMMAND
-run -dit --name podded
+run --detach=true -i -t --name podded
 $ podded.py print run_command
-run -dit --name podded
+run --detach=true -i -t --name podded
 $ podded.py print RUN_IT_COMMAND
 run -it --name podded
 $ podded.py print STOP_COMMAND

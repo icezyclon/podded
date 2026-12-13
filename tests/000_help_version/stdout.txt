@@ -8,7 +8,7 @@ podded solves the inconvenience of having to manage run command, Containerfile a
 
 For more details see: https://github.com/icezyclon/podded
 
-Version: 1.5
+Version: 1.6
 
 Commands:
   help/-h             See this help text
@@ -26,20 +26,20 @@ Commands:
   version [diff]      Print the version of this script to stdout [checking against the newest version online]
 
 Systemd commands:
-  status              Show status of systemd service (podded)
+  status              Show status of systemd service (podded) and TIMER
   logs [follow]       Show [and follow] logs of systemd service (podded)
-  enable              Generate, enable and (re)start systemd service for user
-  disable             Disable and stop systemd service
-  quadlet             Generate the quadlet (.container file) and print it to stdout
+  enable              Generate, enable and (re)start systemd service (and TIMER) for user
+  disable             Disable and stop systemd service (and TIMER)
+  quadlet             Generate the quadlet (.container file) and TIMER units and print them
 
 Self-Modifying Commands:
   command COMMAND*    Save COMMAND in this script to run later
   run[-it] COMMAND*   Save COMMAND in this script and run it [in interactive mode]
   build-copy PATH     Save the *content* of Containerfile/Dockerfile at PATH
   build PATH          Save the *content* of Containerfile/Dockerfile at PATH and build it
-  edit [cmd/build]    Edit the command or build file in EDITOR respectively, saving it back once done
+  edit VAR [-]        Edit command, build or another VAR in EDITOR (or read it from stdin with '-'), saving it back once done
   lock [force]        Lock the build and run commands and prevent further self-modification
-  clear [build/run]   Clear saved Containerfile, run-command or both
+  clear [PART]        Clear saved Containerfile (build), run-command (cmd), TIMER (timer) or all
   update-from-repo    Download and update this script with the most up-to-date podded.py from Github
 $ podded.py version
-podded - 1.5
+podded - 1.6

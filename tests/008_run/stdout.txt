@@ -4,8 +4,8 @@ $ podded.py run another command be
 - COMMAND = []
 + COMMAND = ["another", "command", "be"]
 
-podman run -dit --name podded --stop-timeout=60 another command be
-% ['podman', 'run', '-dit', '--name', 'podded', '--stop-timeout=60', 'another', 'command', 'be']
+podman run --detach=true -i -t --name podded --stop-timeout=60 another command be
+% ['podman', 'run', '--detach=true', '-i', '-t', '--name', 'podded', '--stop-timeout=60', 'another', 'command', 'be']
 $ podded.py run
-podman run -dit --name podded --stop-timeout=60 another command be
-% ['podman', 'run', '-dit', '--name', 'podded', '--stop-timeout=60', 'another', 'command', 'be']
+podman run --detach=true -i -t --name podded --stop-timeout=60 another command be
+% ['podman', 'run', '--detach=true', '-i', '-t', '--name', 'podded', '--stop-timeout=60', 'another', 'command', 'be']

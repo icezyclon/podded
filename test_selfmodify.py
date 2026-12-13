@@ -46,6 +46,7 @@ LONG_COMMAND = ["-v", "x" * 60 + ":/data", 'echo "y"' * 8]
 PREVIOUS_VERSION_REF = "main"
 SIMPLE_COMMAND = ["-p", "25565:25565", "-v", "./data:/data", "mc:latest", "python3", "start.py"]
 SIMPLE_BUILD = "FROM eclipse-temurin:21-jre\nWORKDIR /app\nCOPY . /app"
+TIMER = "[Timer]\nOnCalendar=*-*-* 03:00:00\n\n[Service]\nExecStart=/usr/bin/podman exec mc save \\\n  --all"
 EDIT_COMMAND = ["-dit", "-p", "8080:80", "--name=x y", "-", "a \nb", "img", "sh", "-c", 'echo "hi"']
 
 
@@ -77,31 +78,66 @@ class SelfModifyTest(unittest.TestCase):
         spec.loader.exec_module(module)
         return module
 
-    def cli(self, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    def cli(
+        self, *args: str, env: dict[str, str] | None = None, stdin: str = "", ok: bool = True
+    ) -> subprocess.CompletedProcess:
         result = subprocess.run(
             [sys.executable, self.file.name, *args],
             cwd=self.dir,
             capture_output=True,
             text=True,
+            input=stdin,
             env=os.environ | (env or {}),
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode == 0, ok, result.stderr)
         return result
 
+    def set_timer(self, timer: str):
+        self.cli("edit", "TIMER", "-", stdin=timer)
+
+    def test_edit_from_stdin(self):
+        self.cli("edit", "TIMER", "-", stdin=TIMER + "\n")
+        self.cli("edit", "command", "-", stdin="-p 8080:80\n--name='x y'\nimg:latest\n")
+        self.cli("edit", "STOP_TIMEOUT", "-", stdin="30\n")
+        edited = self.file.read_text()
+        self.assertEqual(saved_value(edited, "TIMER"), TIMER)
+        self.assertEqual(
+            saved_value(edited, "COMMAND"), ["-p", "8080:80", "--name=x y", "img:latest"]
+        )
+        self.assertIn("\nSTOP_TIMEOUT = 30\n", edited)
+
+        # without '-', piped stdin is ignored and the editor is used
+        editor = shlex.join(
+            [sys.executable, "-c", "open(__import__('sys').argv[1], 'w').write('7')"]
+        )
+        self.cli("edit", "STOP_TIMEOUT", stdin="99\n", env={"EDITOR": editor})
+        self.assertIn("\nSTOP_TIMEOUT = 7\n", self.file.read_text())
+
+        before = self.file.read_text()
+        self.cli("edit", "TIMER", "x", stdin="[Timer]\n", ok=False)
+        self.assertEqual(self.file.read_text(), before)
+
+    def test_cleared_values_cover_the_self_modifying_config(self):
+        section = self.original.split("# === START SELF-MODIFYING CONFIG ===")[1]
+        section = section.split("# === END SELF-MODIFYING CONFIG ===")[0]
+        names = {node.targets[0].id for node in ast.parse(section).body}  # type: ignore[attr-defined]
+        self.assertEqual({key.upper() for key in self.load()._CLEARED}, names)
+
     def test_shipped_file_is_cleared(self):
-        cleared, _ = self.load()._modify(self.original, plevel=0, lock=False, build="", command=[])
+        cleared, _ = self.load()._modify(self.original, plevel=0, **self.load()._CLEARED)
         self.assertEqual(cleared, self.original)
 
     def test_values_round_trip(self):
         podded = self.load()
         cases = [("build", "BUILD", b, b.strip()) for b in TRICKY_BUILDS]
+        cases += [("timer", "TIMER", b, b.strip()) for b in TRICKY_BUILDS]
         cases += [("command", "COMMAND", c, c) for c in (TRICKY_STRINGS, LONG_COMMAND)]
         cases += [("lock", "LOCK", True, True)]
         for key, varname, value, expected in cases:
             with self.subTest(varname=varname, value=value):
                 filled, _ = podded._modify(self.original, plevel=0, **{key: value})
                 self.assertEqual(saved_value(filled, varname), expected)
-                cleared, _ = podded._modify(filled, plevel=0, lock=False, build="", command=[])
+                cleared, _ = podded._modify(filled, plevel=0, **podded._CLEARED)
                 self.assertEqual(cleared, self.original)
 
     def test_containerfile_is_saved_verbatim(self):
@@ -120,9 +156,16 @@ class SelfModifyTest(unittest.TestCase):
         containerfile.write_text(PASTEABLE_BUILDS[-1] + "\n")
         self.cli("cmd", *TRICKY_STRINGS)
         self.cli("build-copy", containerfile.name)
+        self.set_timer(TIMER)
         filled = self.file.read_text()
         self.assertEqual(saved_value(filled, "COMMAND"), TRICKY_STRINGS)
         self.assertEqual(saved_value(filled, "BUILD"), PASTEABLE_BUILDS[-1])
+        self.assertEqual(saved_value(filled, "TIMER"), TIMER)
+        self.assertIn(f'TIMER = r"""\n{TIMER}\n"""\n', filled)
+
+        self.cli("clear", "timer")
+        self.assertIn('\nTIMER = ""\n', self.file.read_text())
+        self.set_timer(TIMER)
 
         self.cli("new", "new.py")
         self.assertEqual((self.dir / "new.py").read_text(), self.original)
@@ -159,7 +202,9 @@ class SelfModifyTest(unittest.TestCase):
 
     def test_update_and_version_diff_with_identical_upstream(self):
         self.cli("cmd", *TRICKY_STRINGS)
+        self.set_timer(TIMER)
         filled = self.file.read_text()
+        self.assertEqual(saved_value(filled, "TIMER"), TIMER)
         stdout = self.with_current_as_upstream(self.load(), ["version", "diff"], ["update"])
         self.assertIn("unchanged", stdout)
         self.assertEqual(self.file.read_text(), filled)
@@ -183,7 +228,7 @@ class SelfModifyTest(unittest.TestCase):
         self.assertEqual(saved_value(updated, "COMMAND"), SIMPLE_COMMAND)
         self.assertEqual(saved_value(updated, "BUILD"), SIMPLE_BUILD)
         self.cli("help")
-        cleared, _ = self.load()._modify(updated, plevel=0, lock=False, build="", command=[])
+        cleared, _ = self.load()._modify(updated, plevel=0, **self.load()._CLEARED)
         self.assertEqual(cleared, self.original)
 
 

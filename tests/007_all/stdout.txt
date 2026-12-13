@@ -23,8 +23,8 @@ $ podded.py command here be dragons
 $ podded.py all
 podman build -f - --tag podded .
 % ['podman', 'build', '-f', '-', '--tag', 'podded', '.']
-podman run -dit --name podded --stop-timeout=60 here be dragons
-% ['podman', 'run', '-dit', '--name', 'podded', '--stop-timeout=60', 'here', 'be', 'dragons']
+podman run --detach=true -i -t --name podded --stop-timeout=60 here be dragons
+% ['podman', 'run', '--detach=true', '-i', '-t', '--name', 'podded', '--stop-timeout=60', 'here', 'be', 'dragons']
 $ podded.py all-it
 podman build -f - --tag podded .
 % ['podman', 'build', '-f', '-', '--tag', 'podded', '.']
@@ -51,3 +51,4 @@ $ podded.py clear
 - COMMAND = ["here", "be", "dragons"]
 + COMMAND = []
 
+'TIMER' unchanged

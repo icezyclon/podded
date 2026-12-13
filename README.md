@@ -134,6 +134,28 @@ Or just generate the file and do with it as you like.
 
 > Running `enable` again after a change regenerates the quadlet and restarts the service. While a quadlet exists, `stop` stops the systemd service instead of only the container (which `Restart=always` would start again).
 
+**Optional: run something on a schedule (`TIMER`)**
+
+`TIMER` holds a systemd timer for the service, for example a nightly restart with a clean shutdown. Set it with `edit TIMER`, pipe it in with `edit TIMER -` (`printf '[Timer]\nOnCalendar=*-*-* 03:00:00\n' | ./containers/webserver.dev edit TIMER -`; this works for every variable), or paste it into the file:
+```python
+TIMER = r"""
+[Timer]
+OnCalendar=*-*-* 03:00:00
+"""
+```
+The `[Timer]` section takes any option of `systemd.timer` (`OnCalendar=`, `Persistent=`, `RandomizedDelaySec=`, ...); `systemd-analyze calendar '*-*-* 03:00:00'` shows when an expression fires. Without a `[Service]` section, the timer restarts the service, but only while it is running (`systemctl --user try-restart`), so a service you stopped stays stopped. A `[Service]` section replaces this action, for example with a backup inside the container:
+```python
+TIMER = r"""
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Persistent=true
+
+[Service]
+ExecStart=/usr/bin/podman exec webserver /backup.sh
+"""
+```
+Quadlet only generates container units, so `enable` writes the timer as two plain systemd units, `<name>-timer.timer` and `<name>-timer.service`, into `~/.config/systemd/user/`, prints a warning if `systemd-analyze verify` reports problems with them (systemd silently ignores misspelled keys) and enables the timer; `disable` (or `enable` after clearing `TIMER`) removes them again, `status` shows the next run and `quadlet` prints them. Like `BUILD` and `COMMAND`, `TIMER` is kept on `update` and reset by `clear` (`clear timer` for only the timer).
+
 **Step 4: Lock changes**
 
 ```bash
@@ -182,6 +204,7 @@ The commit hooks (`prek` or `pre-commit`) run ruff and both test suites:
 ```bash
 python3 test_runner.py test     # snapshot tests ('record' re-records them after intended changes)
 python3 test_selfmodify.py      # self-modification keeps the file and its values, update from 'main'
+python3 test_systemd.py         # enable/disable/status/quadlet write the expected units (incl. TIMER)
 ```
 The property-based tests are not part of the hooks:
 ```bash

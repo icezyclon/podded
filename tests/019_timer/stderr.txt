@@ -1,0 +1,6 @@
+$ podded.py command image:latest
+$ podded.py edit TIMER
+$ podded.py print TIMER
+$ podded.py quadlet
+$ podded.py clear timer
+$ podded.py print TIMER

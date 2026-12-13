@@ -21,7 +21,7 @@ For more details see: https://github.com/icezyclon/podded
 # You may still/also change the marked sections by hand, but take care to NOT remove these comments.
 # Also, all global config variables are of types: Path, list[str], str, bool, int - no other types are allowed
 
-__version__ = "1.5"
+__version__ = "1.6"
 
 import ast
 import difflib
@@ -41,6 +41,11 @@ _CDIR = Path(__file__).parent.resolve().as_posix()
 LOCK = False
 BUILD = ""
 COMMAND = []
+# systemd timer for the service, a [Timer] and an optional [Service] section (see README), e.g.
+#   [Timer]
+#   OnCalendar=*-*-* 03:00:00
+# Without [Service], the timer restarts the running service.
+TIMER = ""
 # === END SELF-MODIFYING CONFIG ===
 
 # === START REGULAR CONFIG ===
@@ -49,7 +54,7 @@ COMMAND = []
 TAG = Path(__file__).name.split(".", 1)[0].replace(" ", "_")
 PODMAN = Path("podman")  # path to podman executable (is not resolved before executing)
 BUILD_COMMAND = ["build", "-f", "-", "--tag", TAG, "."]
-RUN_COMMAND = ["run", "-dit", "--name", TAG]  # + COMMAND
+RUN_COMMAND = ["run", "--detach=true", "-i", "-t", "--name", TAG]  # + COMMAND (podlet needs "=")
 RUN_IT_COMMAND = ["run", "-it", "--name", TAG]  # + COMMAND
 STOP_COMMAND = ["stop"]  # + [-t <time>] + TAG
 # seconds a stopping container gets before it is killed (0 = podman default of 10 seconds)
@@ -75,6 +80,7 @@ PODLET_FALLBACK = [
     "ghcr.io/containers/podlet:latest",
 ]  # + PODLET_COMMAND[1:] + RUN_COMMAND + PODLET_OPTIONS + COMMAND
 QUADLET_DIR = Path.home() / ".config" / "containers" / "systemd"
+SYSTEMD_USER_DIR = Path.home() / ".config" / "systemd" / "user"  # for the TIMER units
 QUADLET_TEMPLATE = """
 [Service]
 Restart=always
@@ -94,6 +100,10 @@ class Locked(Exception):
 
 class NotProvided(Exception):
     pass
+
+
+# values of the self-modifying config after 'clear' and in a 'new' file
+_CLEARED = {"lock": False, "build": "", "command": [], "timer": ""}
 
 
 log = print
@@ -260,7 +270,9 @@ def _user_str_to_var(var_key: str, value: str):
         raise TypeError(f"Unknown var type for internal var: {type(_curval)}")
 
 
-def _edit(var_key: str):
+def _edit(var_key: str, from_stdin: bool = False):
+    if from_stdin:
+        return _user_str_to_var(var_key, sys.stdin.read().strip())
     return _user_str_to_var(var_key, _input_via_editor(_var_to_user_str(var_key, multiline=True)))
 
 
@@ -276,6 +288,66 @@ def _stop_timeout_quadlet() -> str:
         f"[Container]\nPodmanArgs=--stop-timeout={STOP_TIMEOUT}\n"
         f"[Service]\nTimeoutStopSec={STOP_TIMEOUT + 30}\n"
     )
+
+
+def _timer_name() -> str:
+    return TAG + "-timer"
+
+
+def _timer_units() -> dict[str, str]:
+    # unit file name -> content for TIMER, empty if no timer is configured
+    if not TIMER.strip():
+        return {}
+    sections: dict[str, list[str]] = {"[Timer]": [], "[Service]": []}
+    current = None
+    for line in map(str.strip, TIMER.strip().splitlines()):
+        if line.startswith("["):
+            if line not in sections:
+                raise ArgumentError(f"TIMER may only have [Timer] and [Service], got {line}")
+            current = line
+        elif not line or line.startswith("#"):
+            continue
+        elif current is None:
+            raise ArgumentError("TIMER has to start with a [Timer] section")
+        else:
+            sections[current].append(line)
+    if not sections["[Timer]"]:
+        raise ArgumentError("TIMER needs a [Timer] section, e.g. OnCalendar=*-*-* 03:00:00")
+    action = sections["[Service]"] or [f"ExecStart=systemctl --user try-restart {TAG}.service"]
+    timer = ["[Unit]", f"Description=podded timer for {TAG}", "", "[Timer]"] + sections["[Timer]"]
+    timer += ["", "[Install]", "WantedBy=timers.target", ""]
+    service = ["[Unit]", f"Description=podded timer action for {TAG}", "", "[Service]"]
+    service += ["Type=oneshot"] + action + [""]
+    return {
+        _timer_name() + ".timer": "\n".join(timer),
+        _timer_name() + ".service": "\n".join(service),
+    }
+
+
+def _check_timer_units(paths: list[Path]):
+    # systemd silently ignores unknown keys, so show what it reports about our units
+    if shutil.which("systemd-analyze") is None:
+        return print("WARNING: systemd-analyze not found, TIMER was not checked")
+    excmd = ["systemd-analyze", "--user", "verify"] + [p.as_posix() for p in paths]
+    log(shlex.join(excmd))
+    result = subprocess.run(excmd, capture_output=True, text=True)
+    output = (result.stdout or "") + (result.stderr or "")
+    # verify also reports other units of the user, keep only the lines about ours
+    ours = [line for line in output.splitlines() if _timer_name() + "." in line]
+    if ours:
+        print("WARNING: systemd reports problems with TIMER:", *ours, sep="\n  ")
+
+
+def _remove_timer_units():
+    if not (SYSTEMD_USER_DIR / (_timer_name() + ".timer")).exists():
+        return
+    log(shlex.join(excmd := ["systemctl", "--user", "disable", "--now", _timer_name() + ".timer"]))
+    subprocess.run(excmd, check=True)
+    for suffix in [".timer", ".service"]:
+        path = SYSTEMD_USER_DIR / (_timer_name() + suffix)
+        if path.exists():
+            print(f"Deleted '{path.as_posix()}'")
+            path.unlink()
 
 
 def build_cmd():
@@ -332,21 +404,21 @@ def main_(args: list[str]) -> None:
             "  version [diff]      Print the version of this script to stdout [checking against the newest version online]",
             "",
             "Systemd commands:",
-            f"  status              Show status of systemd service ({TAG})",
+            f"  status              Show status of systemd service ({TAG}) and TIMER",
             f"  logs [follow]       Show [and follow] logs of systemd service ({TAG})",
-            "  enable              Generate, enable and (re)start systemd service for user",
-            "  disable             Disable and stop systemd service",
-            "  quadlet             Generate the quadlet (.container file) and print it to stdout",
+            "  enable              Generate, enable and (re)start systemd service (and TIMER) for user",
+            "  disable             Disable and stop systemd service (and TIMER)",
+            "  quadlet             Generate the quadlet (.container file) and TIMER units and print them",
             "",
             "Self-Modifying Commands:" + (" (LOCKED)" if LOCK else ""),
             "  command COMMAND*    Save COMMAND in this script to run later",
             "  run[-it] COMMAND*   Save COMMAND in this script and run it [in interactive mode]",
             "  build-copy PATH     Save the *content* of Containerfile/Dockerfile at PATH",
             "  build PATH          Save the *content* of Containerfile/Dockerfile at PATH and build it",
-            "  edit [cmd/build]    Edit the command or build file in EDITOR respectively, saving it back once done",
+            "  edit VAR [-]        Edit command, build or another VAR in EDITOR (or read it from stdin with '-'), saving it back once done",
             # "  edit GLOBAL_VAR     Edit a global var, saving it back once done (will be removed by 'update')",
             "  lock [force]        Lock the build and run commands and prevent further self-modification",
-            "  clear [build/run]   Clear saved Containerfile, run-command or both",
+            "  clear [PART]        Clear saved Containerfile (build), run-command (cmd), TIMER (timer) or all",
             "  update-from-repo    Download and update this script with the most up-to-date podded.py from Github",
             sep="\n",
         )
@@ -412,6 +484,7 @@ def main_(args: list[str]) -> None:
                     "The podman-command has not been provided"
                     + ("" if LOCK else " yet, use 'run COMMAND' to save one")
                 )
+            timer_units = _timer_units()
             finalcmd = shlex.join(
                 excmd := (
                     (
@@ -450,7 +523,10 @@ def main_(args: list[str]) -> None:
                 quadlet = gen.stdout
 
             if cmd == "quadlet":
-                return print(quadlet)
+                print(quadlet)
+                for name, content in timer_units.items():
+                    print(f"\n# {(SYSTEMD_USER_DIR / name).as_posix()}\n{content}", end="")
+                return
 
             if not QUADLET_DIR.exists():
                 QUADLET_DIR.mkdir(parents=True)
@@ -459,30 +535,50 @@ def main_(args: list[str]) -> None:
                 + (" (overwriting existing quadlet)" if path.exists() else "")
             )
             path.write_text("# " + finalcmd + "\n" + quadlet)
+            if not timer_units:
+                _remove_timer_units()
+            for name, content in timer_units.items():
+                SYSTEMD_USER_DIR.mkdir(parents=True, exist_ok=True)
+                log(f"Writing timer unit to '{(SYSTEMD_USER_DIR / name).as_posix()}'")
+                (SYSTEMD_USER_DIR / name).write_text(content)
+            if timer_units:
+                _check_timer_units([SYSTEMD_USER_DIR / name for name in timer_units])
             log(shlex.join(excmd := ["systemctl", "--user", "daemon-reload"]))
             subprocess.run(excmd, check=True)
             log(shlex.join(excmd := ["systemctl", "--user", "restart", TAG]))
             subprocess.run(excmd, check=True)
+            if timer_units:
+                timer = _timer_name() + ".timer"
+                log(shlex.join(excmd := ["systemctl", "--user", "enable", timer]))
+                subprocess.run(excmd, check=True)
+                log(shlex.join(excmd := ["systemctl", "--user", "restart", timer]))
+                subprocess.run(excmd, check=True)
             log(
                 "INFO: Make sure to enable 'loginctl enable-linger' to start process on boot and not on session start"
             )
         elif cmd == "disable":
             if len(options) != 0:
                 raise ArgumentError(f"Expected 0 arguments, got {len(options)}")
-            if not path.exists():
+            timer_path = SYSTEMD_USER_DIR / (_timer_name() + ".timer")
+            if not path.exists() and not timer_path.exists():
                 return print(
                     f"File {path.name} not currently at '{QUADLET_DIR.as_posix()}', nothing to disable"
                 )
-            log(shlex.join(excmd := ["systemctl", "--user", "stop", TAG]))
-            subprocess.run(excmd, check=True)
-            print(f"Deleted '{path.as_posix()}'")
-            path.unlink()
+            _remove_timer_units()
+            if path.exists():
+                log(shlex.join(excmd := ["systemctl", "--user", "stop", TAG]))
+                subprocess.run(excmd, check=True)
+                print(f"Deleted '{path.as_posix()}'")
+                path.unlink()
             log(shlex.join(excmd := ["systemctl", "--user", "daemon-reload"]))
             subprocess.run(excmd, check=True)
         elif cmd == "status":
             if len(options) != 0:
                 raise ArgumentError(f"Expected 0 arguments, got {len(options)}")
-            log(shlex.join(excmd := ["systemctl", "--user", "status", TAG]))
+            excmd = ["systemctl", "--user", "status", TAG]
+            if (SYSTEMD_USER_DIR / (_timer_name() + ".timer")).exists():
+                excmd.append(_timer_name() + ".timer")
+            log(shlex.join(excmd))
             subprocess.run(excmd, check=True)
         elif cmd == "logs":
             follow = False
@@ -525,14 +621,16 @@ def main_(args: list[str]) -> None:
         if LOCK:
             raise Locked
         if len(options) == 0:
-            _self_modify(build="", command=[])
+            _self_modify(**{key: value for key, value in _CLEARED.items() if key != "lock"})
         elif len(options) == 1 and options[0] in ["build"]:
             _self_modify(build="")
         elif len(options) == 1 and options[0] in ["cmd", "command"]:
             _self_modify(command=[])
+        elif len(options) == 1 and options[0] in ["timer"]:
+            _self_modify(timer="")
         elif len(options) == 1:
             raise ArgumentError(
-                f"Unknown sub-command: {options[0]}, expected 'build', 'run' or none"
+                f"Unknown sub-command: {options[0]}, expected 'build', 'cmd', 'timer' or none"
             )
         else:
             raise ArgumentError(f"Expected at most 1 argument [build/run], got {len(options)}")
@@ -549,7 +647,7 @@ def main_(args: list[str]) -> None:
             src, _ = _modify(src, plevel=0, lock=False)
             msg = f"Writing unlocked copy to '{path.as_posix()}', you may want to lock it or clear it before use"
         else:
-            src, _ = _modify(src, plevel=0, lock=False, build="", command=[])
+            src, _ = _modify(src, plevel=0, **_CLEARED)
             msg = f"Writing cleared copy to '{path.as_posix()}', you may want to add Containerfile and commands"
         log(msg)
         path.write_text(src)
@@ -563,7 +661,7 @@ def main_(args: list[str]) -> None:
         if len(options) == 1:
             raise ArgumentError(f"Expected 0 arguments, got {len(options)}")
         print(
-            "WARNING: While your BUILD and COMMAND will be kept, any other modifications will be lost!"
+            "WARNING: While your BUILD, COMMAND and TIMER will be kept, any other modifications will be lost!"
         )
         inp = input("Do you wish to proceed and update this file? [Y/n]: ").strip().lower()
         if inp in ["n", "no", "abort", "exit"]:
@@ -577,6 +675,7 @@ def main_(args: list[str]) -> None:
             lock=LOCK,
             build=BUILD.strip(),
             command=COMMAND,
+            timer=TIMER.strip(),
         )
         _v = "__version__ ="
         newv = next(
@@ -617,8 +716,8 @@ def main_(args: list[str]) -> None:
                 print("INFO: Use command 'update-from-repo' to update to newest version")
             else:
                 curr = Path(__file__).read_text()
-                curr, _ = _modify(curr, plevel=0, lock=False, build="", command=[])
-                new, _ = _modify(new, plevel=0, lock=False, build="", command=[])
+                curr, _ = _modify(curr, plevel=0, **_CLEARED)
+                new, _ = _modify(new, plevel=0, **_CLEARED)
                 if curr == new:
                     print(f"podded - {__version__} - unchanged")
                 else:
@@ -650,17 +749,18 @@ def main_(args: list[str]) -> None:
             )
     elif cmd in ["edit"]:
         if LOCK:
-            if len(options) == 1 and options[0].lower() == "lock":
-                return _self_modify(lock=_edit("LOCK"))
+            if options and options[1:] in ([], ["-"]) and options[0].lower() == "lock":
+                return _self_modify(lock=_edit("LOCK", from_stdin=options[1:] == ["-"]))
             raise Locked
         gvars = filter(lambda s: s.isupper() and not s.startswith("_"), globals().keys())
         if len(options) == 0:
             return print(*gvars, sep="\n")
-        elif len(options) == 1 and options[0].upper() in gvars:
-            _self_modify(**{options[0].upper(): _edit(options[0].upper())})
+        elif options[1:] in ([], ["-"]) and options[0].upper() in gvars:
+            var_key = options[0].upper()
+            _self_modify(**{var_key: _edit(var_key, from_stdin=options[1:] == ["-"])})
         else:
             raise ArgumentError(
-                f"Expected at most 1 argument command/build/VAR, got {len(options)}"
+                f"Expected arguments command/build/VAR [-], got {shlex.join(options)}"
             )
     else:
         print("Use command 'help' for usage")
