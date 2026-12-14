@@ -12,6 +12,7 @@ PodmanArgs=--stop-timeout=60
 TimeoutStopSec=90
 Restart=always
 RestartSec=10
+SuccessExitStatus=143
 <proxy-stdout>
 $ podded.py run
 podman run --detach=true -i -t --name podded --stop-timeout=60 image:latest
@@ -35,6 +36,7 @@ $ podded.py quadlet
 [Service]
 Restart=always
 RestartSec=10
+SuccessExitStatus=143
 <proxy-stdout>
 $ podded.py run-it
 podman run -it --name podded image:latest

@@ -1,4 +1,4 @@
-"""The systemd commands (enable, disable, status, quadlet) with and without TIMER.
+"""The systemd commands (enable, disable, status, start, restart, logs, quadlet) with and without TIMER.
 
 Runs podded in-process with HOME in a temporary folder and subprocess.run replaced,
 so neither podman nor systemd are touched: python3 test_systemd.py
@@ -148,6 +148,45 @@ class SystemdTest(unittest.TestCase):
         self.calls.clear()
         self.run_podded("status")
         self.assertEqual(self.systemctl_calls(), [["status", "mc", "mc-timer.timer"]])
+
+    def test_start_and_restart_only_call_systemctl(self):
+        self.run_podded("start")
+        self.run_podded("restart")
+        self.assertEqual(
+            self.calls,
+            [["systemctl", "--user", "start", "mc"], ["systemctl", "--user", "restart", "mc"]],
+        )
+        self.assertFalse(self.quadlet.exists())
+
+    def test_logs_open_at_the_end(self):
+        self.run_podded("logs")
+        self.assertEqual(self.calls, [["journalctl", "--user", "-u", "mc", "-a", "-e"]])
+
+    def test_logs_follow(self):
+        self.run_podded("logs", "follow")
+        self.assertEqual(self.calls, [["journalctl", "--user", "-u", "mc", "-a", "-f"]])
+
+    def test_logs_follow_with_arguments(self):
+        self.run_podded("logs", "follow", "-g", "ERROR")
+        self.assertEqual(
+            self.calls, [["journalctl", "--user", "-u", "mc", "-a", "-f", "-g", "ERROR"]]
+        )
+
+    def test_logs_follow_ends_quietly_on_ctrl_c(self):
+        def interrupted(cmd, *_args, **_kwargs):
+            self.calls.append(cmd)
+            raise KeyboardInterrupt
+
+        self.fake_run = interrupted
+        self.run_podded("logs", "follow")
+        self.assertEqual(len(self.calls), 1)
+
+    def test_logs_pass_other_arguments_to_journalctl(self):
+        self.run_podded("logs", "--since", "03:00", "-g", "Saved")
+        self.assertEqual(
+            self.calls,
+            [["journalctl", "--user", "-u", "mc", "-a", "--since", "03:00", "-g", "Saved"]],
+        )
 
     def test_quadlet_prints_timer_units_without_writing(self):
         self.podded.TIMER = RESTART_TIMER

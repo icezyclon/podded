@@ -2,11 +2,11 @@ $ podded.py status
 systemctl --user status podded
 % ['systemctl', '--user', 'status', 'podded']
 $ podded.py logs
-journalctl --user -u podded
-% ['journalctl', '--user', '-u', 'podded']
+journalctl --user -u podded -a -e
+% ['journalctl', '--user', '-u', 'podded', '-a', '-e']
 $ podded.py logs follow
-journalctl --user -u podded -f
-% ['journalctl', '--user', '-u', 'podded', '-f']
+journalctl --user -u podded -a -f
+% ['journalctl', '--user', '-u', 'podded', '-a', '-f']
 $ podded.py enable
 $ podded.py disable
 File podded.container not currently at '/home/<homedir>/.config/containers/systemd', nothing to disable

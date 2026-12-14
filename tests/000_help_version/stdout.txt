@@ -8,15 +8,15 @@ podded solves the inconvenience of having to manage run command, Containerfile a
 
 For more details see: https://github.com/icezyclon/podded
 
-Version: 1.6
+Version: 1.7
 
 Commands:
   help/-h             See this help text
   quiet/-q ...        Disable most additional outputs for the following command (only as first argument)
-  build               Build the last saved Contrainerfile
+  build               Build the last saved Containerfile
   run[-it]            Run the last saved command [in interactive mode]
   all[-it]            Build saved Containerfile and run saved command [in interactive mode]
-  stop [TIME]         Stop the running container with name 'podded' [waiting at most TIME seconds] (via systemd if a quadlet exists)
+  stop [TIME]         Stop container 'podded' [waiting at most TIME seconds], via systemd if enabled
   attach              Attach to running container with name 'podded'
   exec [*COMMAND]     Exec sh [or COMMAND if given] in the running container with name 'podded'
   new PATH/NAME       Create a new cleared copy of podded.py at PATH/NAME (copy + clear)
@@ -27,7 +27,11 @@ Commands:
 
 Systemd commands:
   status              Show status of systemd service (podded) and TIMER
-  logs [follow]       Show [and follow] logs of systemd service (podded)
+  start               Start systemd service (podded) (stop: see above)
+  restart             Restart systemd service (podded) without regenerating it (unlike enable)
+  logs                Show the newest logs of systemd service (podded) in a pager (last 1000 lines)
+  logs follow [ARGS*] Show the newest logs and follow them until Ctrl+C
+  logs ARGS*          Show logs with journalctl ARGS instead (e.g. --since 03:00 -g Saved)
   enable              Generate, enable and (re)start systemd service (and TIMER) for user
   disable             Disable and stop systemd service (and TIMER)
   quadlet             Generate the quadlet (.container file) and TIMER units and print them
@@ -37,9 +41,9 @@ Self-Modifying Commands:
   run[-it] COMMAND*   Save COMMAND in this script and run it [in interactive mode]
   build-copy PATH     Save the *content* of Containerfile/Dockerfile at PATH
   build PATH          Save the *content* of Containerfile/Dockerfile at PATH and build it
-  edit VAR [-]        Edit command, build or another VAR in EDITOR (or read it from stdin with '-'), saving it back once done
+  edit VAR [-]        Edit command, build or another VAR in EDITOR [or read it from stdin]
   lock [force]        Lock the build and run commands and prevent further self-modification
   clear [PART]        Clear saved Containerfile (build), run-command (cmd), TIMER (timer) or all
   update-from-repo    Download and update this script with the most up-to-date podded.py from Github
 $ podded.py version
-podded - 1.6
+podded - 1.7

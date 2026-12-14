@@ -21,7 +21,7 @@ For more details see: https://github.com/icezyclon/podded
 # You may still/also change the marked sections by hand, but take care to NOT remove these comments.
 # Also, all global config variables are of types: Path, list[str], str, bool, int - no other types are allowed
 
-__version__ = "1.6"
+__version__ = "1.7"
 
 import ast
 import difflib
@@ -85,6 +85,7 @@ QUADLET_TEMPLATE = """
 [Service]
 Restart=always
 RestartSec=10
+SuccessExitStatus=143
 """
 UPDATE_REPO = "https://raw.githubusercontent.com/icezyclon/podded/main/podded.py"
 # === END REGULAR CONFIG ===
@@ -391,10 +392,10 @@ def main_(args: list[str]) -> None:
             "Commands:",
             "  help/-h             See this help text",
             "  quiet/-q ...        Disable most additional outputs for the following command (only as first argument)",
-            "  build               Build the last saved Contrainerfile",
+            "  build               Build the last saved Containerfile",
             "  run[-it]            Run the last saved command [in interactive mode]",
             "  all[-it]            Build saved Containerfile and run saved command [in interactive mode]",
-            f"  stop [TIME]         Stop the running container with name '{TAG}' [waiting at most TIME seconds] (via systemd if a quadlet exists)",
+            f"  stop [TIME]         Stop container '{TAG}' [waiting at most TIME seconds], via systemd if enabled",
             f"  attach              Attach to running container with name '{TAG}'",
             f"  exec [*COMMAND]     Exec sh [or COMMAND if given] in the running container with name '{TAG}'",
             f"  new PATH/NAME       Create a new cleared copy of {Path(__file__).name} at PATH/NAME (copy + clear)",
@@ -405,7 +406,11 @@ def main_(args: list[str]) -> None:
             "",
             "Systemd commands:",
             f"  status              Show status of systemd service ({TAG}) and TIMER",
-            f"  logs [follow]       Show [and follow] logs of systemd service ({TAG})",
+            f"  start               Start systemd service ({TAG}) (stop: see above)",
+            f"  restart             Restart systemd service ({TAG}) without regenerating it (unlike enable)",
+            f"  logs                Show the newest logs of systemd service ({TAG}) in a pager (last 1000 lines)",
+            "  logs follow [ARGS*] Show the newest logs and follow them until Ctrl+C",
+            "  logs ARGS*          Show logs with journalctl ARGS instead (e.g. --since 03:00 -g Saved)",
             "  enable              Generate, enable and (re)start systemd service (and TIMER) for user",
             "  disable             Disable and stop systemd service (and TIMER)",
             "  quadlet             Generate the quadlet (.container file) and TIMER units and print them",
@@ -415,7 +420,7 @@ def main_(args: list[str]) -> None:
             "  run[-it] COMMAND*   Save COMMAND in this script and run it [in interactive mode]",
             "  build-copy PATH     Save the *content* of Containerfile/Dockerfile at PATH",
             "  build PATH          Save the *content* of Containerfile/Dockerfile at PATH and build it",
-            "  edit VAR [-]        Edit command, build or another VAR in EDITOR (or read it from stdin with '-'), saving it back once done",
+            "  edit VAR [-]        Edit command, build or another VAR in EDITOR [or read it from stdin]",
             # "  edit GLOBAL_VAR     Edit a global var, saving it back once done (will be removed by 'update')",
             "  lock [force]        Lock the build and run commands and prevent further self-modification",
             "  clear [PART]        Clear saved Containerfile (build), run-command (cmd), TIMER (timer) or all",
@@ -474,7 +479,7 @@ def main_(args: list[str]) -> None:
         excmd = [(str(PODMAN))] + EXEC_COMMAND + [TAG] + options
         log(shlex.join(excmd))
         subprocess.run(excmd)
-    elif cmd in ["enable", "disable", "status", "quadlet", "logs"]:
+    elif cmd in ["enable", "disable", "status", "start", "restart", "quadlet", "logs"]:
         path = QUADLET_DIR / (TAG + ".container")
         if cmd in ["enable", "quadlet"]:
             if len(options) != 0:
@@ -572,6 +577,11 @@ def main_(args: list[str]) -> None:
                 path.unlink()
             log(shlex.join(excmd := ["systemctl", "--user", "daemon-reload"]))
             subprocess.run(excmd, check=True)
+        elif cmd in ["start", "restart"]:
+            if len(options) != 0:
+                raise ArgumentError(f"Expected 0 arguments, got {len(options)}")
+            log(shlex.join(excmd := ["systemctl", "--user", cmd, TAG]))
+            subprocess.run(excmd, check=True)
         elif cmd == "status":
             if len(options) != 0:
                 raise ArgumentError(f"Expected 0 arguments, got {len(options)}")
@@ -581,17 +591,16 @@ def main_(args: list[str]) -> None:
             log(shlex.join(excmd))
             subprocess.run(excmd, check=True)
         elif cmd == "logs":
-            follow = False
-            if len(options) == 1 and options[0] in ["follow", "--follow", "-follow", "-f"]:
-                follow = True
-            elif len(options) != 0:
-                raise ArgumentError(f"Expected at most 1 argument follow, got {len(options)}")
-            log(
-                shlex.join(
-                    excmd := ["journalctl", "--user", "-u", TAG] + (["-f"] if follow else [])
-                )
-            )
-            subprocess.run(excmd, check=True)
+            if options[:1] == ["follow"]:
+                extra = ["-f", *options[1:]]
+            else:
+                extra = options or ["-e"]
+            # -a: container output with a tty has control characters, shown as "[blob data]" otherwise
+            log(shlex.join(excmd := ["journalctl", "--user", "-u", TAG, "-a", *extra]))
+            try:
+                subprocess.run(excmd, check=True)
+            except KeyboardInterrupt:  # Ctrl+C ends 'follow'
+                pass
         else:
             assert False, f"Not implemented sub-command {cmd}"
     elif cmd in ["lock"]:

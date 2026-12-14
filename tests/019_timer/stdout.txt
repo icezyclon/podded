@@ -23,6 +23,7 @@ PodmanArgs=--stop-timeout=60
 TimeoutStopSec=90
 Restart=always
 RestartSec=10
+SuccessExitStatus=143
 <proxy-stdout>
 
 # /home/<homedir>/.config/systemd/user/podded-timer.timer

@@ -36,6 +36,7 @@ $ podded.py print QUADLET_TEMPLATE
 [Service]
 Restart=always
 RestartSec=10
+SuccessExitStatus=143
 $ podded.py print UPDATE_REPO
 https://raw.githubusercontent.com/icezyclon/podded/main/podded.py
 $ podded.py print ASDFDOESNOTEXIST

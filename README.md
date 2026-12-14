@@ -121,14 +121,22 @@ This stops the service and removes the generated quadlet file again.
 ```bash
 ./containers/webserver.dev status
 ```
-This checks the status of the running service.
+This checks the status of the running service; `start`, `restart` and `stop` control it without regenerating the quadlet.
+
+```bash
+./containers/webserver.dev logs                                 # pager at the newest lines (last 1000)
+./containers/webserver.dev logs follow                          # newest lines, then live until Ctrl+C
+./containers/webserver.dev logs follow -g ERROR                 # live, only lines matching ERROR
+./containers/webserver.dev logs --since 03:00 --until 03:05     # any other journalctl arguments
+```
+This shows the service's logs with `journalctl --user -u <name> -a`, followed by `-e` without arguments, `-f` in place of `follow`, or your arguments unchanged; the full command is printed first. `-a` shows lines with control characters (from containers with a tty) instead of `[blob data]`.
 
 ```bash
 ./containers/webserver.dev quadlet
 ```
 Or just generate the file and do with it as you like.
 
-> Note that the global variable `QUADLET_TEMPLATE` will be merged into the generated file! By default this includes options such as `Restart=always` - all of which can be configured or turned off in the file if not desirable!
+> Note that the global variable `QUADLET_TEMPLATE` will be merged into the generated file! By default this includes options such as `Restart=always` and `SuccessExitStatus=143` (many programs, Java among them, exit with 143 after the SIGTERM of a clean stop, which systemd would otherwise mark as failed) - all of which can be configured or turned off in the file if not desirable!
 
 > `STOP_TIMEOUT` (default 60 seconds) is how long a stopping container gets to shut down cleanly before it is killed; it applies to `run`, `stop` and the quadlet. Like `QUADLET_TEMPLATE`, it is part of the regular config and is reset to the upstream value on `update`.
 
@@ -204,7 +212,7 @@ The commit hooks (`prek` or `pre-commit`) run ruff and both test suites:
 ```bash
 python3 test_runner.py test     # snapshot tests ('record' re-records them after intended changes)
 python3 test_selfmodify.py      # self-modification keeps the file and its values, update from 'main'
-python3 test_systemd.py         # enable/disable/status/quadlet write the expected units (incl. TIMER)
+python3 test_systemd.py         # enable/disable/status/start/restart/logs/quadlet run the expected commands and write the expected units (incl. TIMER)
 ```
 The property-based tests are not part of the hooks:
 ```bash
